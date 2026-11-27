@@ -228,7 +228,7 @@ fn connection_pipeline(
 
     let streaming_start_event = ClientCoreEvent::StreamingStarted(Box::new(stream_config.clone()));
 
-    let settings = stream_config.settings;
+    let mut settings = stream_config.settings;
     let negotiated_config = stream_config.negotiated_config;
 
     *ctx.velocities_multiplier.write() = settings.extra.velocities_multiplier;
@@ -275,6 +275,16 @@ fn connection_pipeline(
     } else {
         settings.connection.stream_protocol
     };
+
+    // UDP packet loss can corrupt dependent H.264 frames until the next IDR.
+    // For this low-latency client, freeze/drop damaged frames and request an
+    // IDR rather than displaying visible macroblocking during recovery.
+    if matches!(stream_protocol, SocketProtocol::Udp)
+        && !settings.connection.avoid_video_glitching
+    {
+        info!("Enabling avoid_video_glitching for UDP streaming");
+        settings.connection.avoid_video_glitching = true;
+    }
 
     dbg_connection!("connection_pipeline: create StreamSocket");
     let stream_socket_builder = StreamSocketBuilder::listen_for_server(

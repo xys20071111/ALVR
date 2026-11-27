@@ -15,8 +15,8 @@ mod bindings {
 use bindings::*;
 
 use alvr_common::{
-    error, once_cell::sync::Lazy, parking_lot::RwLock, settings_schema::Switch, warn, BUTTON_INFO,
-    HAND_LEFT_ID, HAND_RIGHT_ID, HAND_TRACKER_LEFT_ID, HAND_TRACKER_RIGHT_ID, HEAD_ID,
+    error, info, once_cell::sync::Lazy, parking_lot::RwLock, settings_schema::Switch, warn,
+    BUTTON_INFO, HAND_LEFT_ID, HAND_RIGHT_ID, HAND_TRACKER_LEFT_ID, HAND_TRACKER_RIGHT_ID, HEAD_ID,
 };
 use alvr_filesystem as afs;
 use alvr_packets::{ButtonValue, Haptics};
@@ -25,13 +25,17 @@ use alvr_session::{CodecType, ControllersConfig};
 use std::{
     ffi::{c_char, c_void, CString, OsStr},
     ptr,
-    sync::{mpsc, Once},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc, Once,
+    },
     thread,
     time::{Duration, Instant},
 };
 
 static SERVER_CORE_CONTEXT: Lazy<RwLock<Option<ServerCoreContext>>> =
     Lazy::new(|| RwLock::new(None));
+static TRACKING_DIAGNOSTIC_COUNT: AtomicU64 = AtomicU64::new(0);
 
 fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
     thread::spawn(move || {
@@ -185,6 +189,20 @@ fn event_loop(events_receiver: mpsc::Receiver<ServerCoreEvent>) {
                                 && ffi_right_hand_skeleton.is_some(),
                             predictHandSkeleton: predict_hand_skeleton,
                         };
+
+                        let diagnostic_count =
+                            TRACKING_DIAGNOSTIC_COUNT.fetch_add(1, Ordering::Relaxed);
+                        if diagnostic_count % 180 == 0 {
+                            info!(
+                                "Controller tracking diagnostic: tracked={}, left_motion={}, right_motion={}, left_skeleton={}, right_skeleton={}, separate_hand_trackers={}",
+                                tracked,
+                                !ffi_left_hand_data.controllerMotion.is_null(),
+                                !ffi_right_hand_data.controllerMotion.is_null(),
+                                !ffi_left_hand_data.handSkeleton.is_null(),
+                                !ffi_right_hand_data.handSkeleton.is_null(),
+                                use_separate_hand_trackers,
+                            );
+                        }
 
                         let ffi_body_tracker_motions = if track_body {
                             tracking::BODY_TRACKER_IDS

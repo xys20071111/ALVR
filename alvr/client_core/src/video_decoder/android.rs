@@ -54,7 +54,12 @@ impl VideoDecoderSink {
             return Ok(false);
         };
 
-        match decoder.dequeue_input_buffer(Duration::ZERO) {
+        // Android hardware decoders can briefly have every input slot in use
+        // while output is being drained. A zero-time poll turns that transient
+        // backpressure into a dropped NAL, which corrupts the stream until the
+        // next IDR (especially costly over UDP). Wait only a small fraction of
+        // the 72 Hz frame interval before reporting saturation.
+        match decoder.dequeue_input_buffer(Duration::from_millis(2)) {
             Ok(DequeuedInputBufferResult::Buffer(mut buffer)) => {
                 unsafe {
                     ptr::copy_nonoverlapping(

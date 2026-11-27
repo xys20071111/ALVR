@@ -58,8 +58,9 @@ bool Controller::activate() {
         vr::VRScalarUnits_NormalizedOneSided
     );
 
+    vr::EVRInputError skeletonError;
     if (this->device_id == HAND_LEFT_ID || this->device_id == HAND_TRACKER_LEFT_ID) {
-        vr_driver_input->CreateSkeletonComponent(
+        skeletonError = vr_driver_input->CreateSkeletonComponent(
             this->prop_container,
             "/input/skeleton/left",
             "/skeleton/hand/left",
@@ -70,7 +71,7 @@ bool Controller::activate() {
             &m_compSkeleton
         );
     } else {
-        vr_driver_input->CreateSkeletonComponent(
+        skeletonError = vr_driver_input->CreateSkeletonComponent(
             this->prop_container,
             "/input/skeleton/right",
             "/skeleton/hand/right",
@@ -82,8 +83,14 @@ bool Controller::activate() {
         );
     }
 
+    if (skeletonError != vr::VRInputError_None) {
+        m_compSkeleton = vr::k_ulInvalidInputComponentHandle;
+        Warn("CreateSkeletonComponent unavailable for device %llu (error=%d); disabling skeleton updates",
+             static_cast<unsigned long long>(this->device_id), skeletonError);
+    }
+
     // NB: here we set some initial values for the hand skeleton to fix the frozen hand bug
-    {
+    if (m_compSkeleton != vr::k_ulInvalidInputComponentHandle) {
         vr::VRBoneTransform_t boneTransforms[SKELETON_BONE_COUNT];
         GetBoneTransform(false, boneTransforms);
 
@@ -293,18 +300,20 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
             boneTransform[j].position.v[3] = 1.0;
         }
 
-        vr_driver_input->UpdateSkeletonComponent(
-            m_compSkeleton,
-            vr::VRSkeletalMotionRange_WithController,
-            boneTransform,
-            SKELETON_BONE_COUNT
-        );
-        vr_driver_input->UpdateSkeletonComponent(
-            m_compSkeleton,
-            vr::VRSkeletalMotionRange_WithoutController,
-            boneTransform,
-            SKELETON_BONE_COUNT
-        );
+        if (m_compSkeleton != vr::k_ulInvalidInputComponentHandle) {
+            vr_driver_input->UpdateSkeletonComponent(
+                m_compSkeleton,
+                vr::VRSkeletalMotionRange_WithController,
+                boneTransform,
+                SKELETON_BONE_COUNT
+            );
+            vr_driver_input->UpdateSkeletonComponent(
+                m_compSkeleton,
+                vr::VRSkeletalMotionRange_WithoutController,
+                boneTransform,
+                SKELETON_BONE_COUNT
+            );
+        }
 
         float rotThumb = (handSkeleton->jointRotations[2].z + handSkeleton->jointRotations[2].y
                           + handSkeleton->jointRotations[3].z + handSkeleton->jointRotations[3].y
@@ -387,37 +396,37 @@ bool Controller::OnPoseUpdate(uint64_t targetTimestampNs, float predictionS, Ffi
             );
         }
 
-        vr::VRBoneTransform_t boneTransforms[SKELETON_BONE_COUNT];
+        if (m_compSkeleton != vr::k_ulInvalidInputComponentHandle) {
+            vr::VRBoneTransform_t boneTransforms[SKELETON_BONE_COUNT];
 
-        // Perform whatever logic is necessary to convert your device's input into a
-        // skeletal pose, first to create a pose "With Controller", that is as close to the
-        // pose of the user's real hand as possible
-        GetBoneTransform(true, boneTransforms);
+            // Perform whatever logic is necessary to convert your device's input into a
+            // skeletal pose, first to create a pose "With Controller", that is as close to the
+            // pose of the user's real hand as possible
+            GetBoneTransform(true, boneTransforms);
 
-        // Then update the WithController pose on the component with those transforms
-        vr::EVRInputError err = vr_driver_input->UpdateSkeletonComponent(
-            m_compSkeleton,
-            vr::VRSkeletalMotionRange_WithController,
-            boneTransforms,
-            SKELETON_BONE_COUNT
-        );
-        if (err != vr::VRInputError_None) {
-            // Handle failure case
-            Error("UpdateSkeletonComponentfailed.  Error: %i\n", err);
-        }
+            // Then update the WithController pose on the component with those transforms
+            vr::EVRInputError err = vr_driver_input->UpdateSkeletonComponent(
+                m_compSkeleton,
+                vr::VRSkeletalMotionRange_WithController,
+                boneTransforms,
+                SKELETON_BONE_COUNT
+            );
+            if (err != vr::VRInputError_None) {
+                Warn("UpdateSkeletonComponent failed (with controller): error=%i", err);
+            }
 
-        GetBoneTransform(false, boneTransforms);
+            GetBoneTransform(false, boneTransforms);
 
-        // Then update the WithoutController pose on the component
-        err = vr_driver_input->UpdateSkeletonComponent(
-            m_compSkeleton,
-            vr::VRSkeletalMotionRange_WithoutController,
-            boneTransforms,
-            SKELETON_BONE_COUNT
-        );
-        if (err != vr::VRInputError_None) {
-            // Handle failure case
-            Error("UpdateSkeletonComponentfailed.  Error: %i\n", err);
+            // Then update the WithoutController pose on the component
+            err = vr_driver_input->UpdateSkeletonComponent(
+                m_compSkeleton,
+                vr::VRSkeletalMotionRange_WithoutController,
+                boneTransforms,
+                SKELETON_BONE_COUNT
+            );
+            if (err != vr::VRInputError_None) {
+                Warn("UpdateSkeletonComponent failed (without controller): error=%i", err);
+            }
         }
     }
 

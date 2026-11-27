@@ -22,6 +22,7 @@
 #include <cstring>
 #include <map>
 #include <optional>
+#include <atomic>
 
 #ifdef __linux__
 #include "include/openvr_math.h"
@@ -115,7 +116,10 @@ public:
         this->left_controller.reset();
         this->right_controller.reset();
         this->hmd.reset();
-        // this->generic_trackers.clear();
+        this->generic_trackers.clear();
+        this->tracked_devices.clear();
+        this->devices_initialized = false;
+        this->shutdown_called = false;
 
         CleanupDriverLog();
 
@@ -246,6 +250,13 @@ void* CppOpenvrEntryPoint(const char* interface_name, int* return_code) {
 
 bool InitializeStreaming() {
     Settings::Instance().Load();
+    Info(
+        "InitializeStreaming: initialized=%d controllers_enabled=%d left_ptr=%d right_ptr=%d",
+        g_driver_provider.devices_initialized,
+        Settings::Instance().m_enableControllers,
+        g_driver_provider.left_controller != nullptr,
+        g_driver_provider.right_controller != nullptr
+    );
 
     if (!g_driver_provider.devices_initialized) {
         if (!g_driver_provider.early_hmd_initialization) {
@@ -265,7 +276,10 @@ bool InitializeStreaming() {
                 : vr::VRSkeletalTracking_Partial;
 
             auto left_controller = new Controller(HAND_LEFT_ID, controllerSkeletonLevel);
-            if (left_controller->register_device(true)) {
+            const bool left_registered = left_controller->register_device(true);
+            Info("InitializeStreaming: left controller registered=%d device_index=%u", left_registered,
+                 left_controller->object_id);
+            if (left_registered) {
                 g_driver_provider.left_controller = std::unique_ptr<Controller>(left_controller);
                 g_driver_provider.tracked_devices.insert(
                     { HAND_LEFT_ID, g_driver_provider.left_controller.get() }
@@ -273,7 +287,10 @@ bool InitializeStreaming() {
             }
 
             auto right_controller = new Controller(HAND_RIGHT_ID, controllerSkeletonLevel);
-            if (right_controller->register_device(true)) {
+            const bool right_registered = right_controller->register_device(true);
+            Info("InitializeStreaming: right controller registered=%d device_index=%u", right_registered,
+                 right_controller->object_id);
+            if (right_registered) {
                 g_driver_provider.right_controller = std::unique_ptr<Controller>(right_controller);
                 g_driver_provider.tracked_devices.insert(
                     { HAND_RIGHT_ID, g_driver_provider.right_controller.get() }
@@ -394,6 +411,19 @@ void SetTracking(
     const FfiDeviceMotion* bodyTrackerMotions,
     int bodyTrackerMotionCount
 ) {
+    static std::atomic<uint64_t> diagnostic_count{0};
+    if (diagnostic_count.fetch_add(1, std::memory_order_relaxed) % 180 == 0) {
+        Info(
+            "SetTracking diagnostic: left_data=%d right_data=%d left_device=%d(id=%u) right_device=%d(id=%u)",
+            leftHandData.controllerMotion != nullptr,
+            rightHandData.controllerMotion != nullptr,
+            g_driver_provider.left_controller != nullptr,
+            g_driver_provider.left_controller ? g_driver_provider.left_controller->object_id : vr::k_unTrackedDeviceIndexInvalid,
+            g_driver_provider.right_controller != nullptr,
+            g_driver_provider.right_controller ? g_driver_provider.right_controller->object_id : vr::k_unTrackedDeviceIndexInvalid
+        );
+    }
+
     if (g_driver_provider.hmd) {
         g_driver_provider.hmd->OnPoseUpdated(targetTimestampNs, headMotion);
     }
