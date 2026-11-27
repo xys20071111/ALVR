@@ -71,6 +71,7 @@ pub struct ClientCapabilities {
     pub prefer_full_range: bool,
     pub preferred_encoding_gamma: f32,
     pub prefer_hdr: bool,
+    pub wired: bool,
 }
 
 pub struct ClientCoreContext {

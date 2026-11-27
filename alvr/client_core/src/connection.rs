@@ -144,7 +144,11 @@ fn connection_pipeline(
 
     let (mut proto_control_socket, server_ip) = {
         let config = Config::load();
-        let announcer_socket = AnnouncerSocket::new(&config.hostname).to_con()?;
+        let announcer_socket = if capabilities.wired {
+            None
+        } else {
+            Some(AnnouncerSocket::new(&config.hostname).to_con()?)
+        };
         let listener_socket =
             alvr_sockets::get_server_listener(HANDSHAKE_ACTION_TIMEOUT).to_con()?;
 
@@ -153,14 +157,17 @@ fn connection_pipeline(
                 return Ok(());
             }
 
-            let mut is_broadcast_ok = false;
-            if let Err(e) = announcer_socket.announce_broadcast() {
-                debug!("Couldn't announce to localhost, retrying on local... {e:}");
-
-                set_hud_message(&event_queue, LOCAL_TRY_MESSAGE);
-            } else {
-                is_broadcast_ok = true;
-            }
+            let is_broadcast_ok = match &announcer_socket {
+                Some(socket) => match socket.announce_broadcast() {
+                    Ok(()) => true,
+                    Err(e) => {
+                        debug!("Couldn't announce to localhost, retrying on local... {e:}");
+                        set_hud_message(&event_queue, LOCAL_TRY_MESSAGE);
+                        false
+                    }
+                },
+                None => true,
+            };
 
             if let Ok(pair) = ProtoControlSocket::connect_to(
                 DISCOVERY_RETRY_PAUSE,

@@ -53,6 +53,7 @@ pub struct AlvrClientCapabilities {
     prefer_full_range: bool,
     preferred_encoding_gamma: f32,
     prefer_hdr: bool,
+    wired: bool,
 }
 
 #[repr(u8)]
@@ -311,6 +312,7 @@ pub unsafe extern "C" fn alvr_initialize(capabilities: AlvrClientCapabilities) {
         prefer_full_range: capabilities.prefer_full_range,
         preferred_encoding_gamma: capabilities.preferred_encoding_gamma,
         prefer_hdr: capabilities.prefer_hdr,
+        wired: capabilities.wired,
     };
     *CLIENT_CORE_CONTEXT.lock() = Some(ClientCoreContext::new(capabilities));
 }
