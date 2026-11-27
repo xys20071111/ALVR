@@ -71,6 +71,12 @@ pub enum AlvrEvent {
         refresh_rate_hint: f32,
         encoding_gamma: f32,
         enable_foveated_encoding: bool,
+        foveation_center_size_x: f32,
+        foveation_center_size_y: f32,
+        foveation_center_shift_x: f32,
+        foveation_center_shift_y: f32,
+        foveation_edge_ratio_x: f32,
+        foveation_edge_ratio_y: f32,
         enable_hdr: bool,
     },
     StreamingStopped,
@@ -346,6 +352,8 @@ pub extern "C" fn alvr_poll_event(out_event: *mut AlvrEvent) -> bool {
                     *SETTINGS.lock() = serde_json::to_string(&stream_config.settings).unwrap();
                     *SERVER_VERSION.lock() = stream_config.server_version.to_string();
 
+                    let foveation = stream_config.settings.video.foveated_encoding.as_option();
+
                     AlvrEvent::StreamingStarted {
                         view_width: stream_config.negotiated_config.view_resolution.x,
                         view_height: stream_config.negotiated_config.view_resolution.y,
@@ -354,6 +362,16 @@ pub extern "C" fn alvr_poll_event(out_event: *mut AlvrEvent) -> bool {
                         enable_foveated_encoding: stream_config
                             .negotiated_config
                             .enable_foveated_encoding,
+                        foveation_center_size_x: foveation
+                            .map_or(0.0, |config| config.center_size_x),
+                        foveation_center_size_y: foveation
+                            .map_or(0.0, |config| config.center_size_y),
+                        foveation_center_shift_x: foveation
+                            .map_or(0.0, |config| config.center_shift_x),
+                        foveation_center_shift_y: foveation
+                            .map_or(0.0, |config| config.center_shift_y),
+                        foveation_edge_ratio_x: foveation.map_or(1.0, |config| config.edge_ratio_x),
+                        foveation_edge_ratio_y: foveation.map_or(1.0, |config| config.edge_ratio_y),
                         enable_hdr: stream_config.negotiated_config.enable_hdr,
                     }
                 }
